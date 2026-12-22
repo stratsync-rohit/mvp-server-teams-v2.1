@@ -16,6 +16,7 @@ class Notification(BaseModel):
     risk_id: str | None = None
     notification_type: str | None = None
     view_type: str | None = None
+    card_version: Literal["v1", "v2"] = "v1"
     card: dict[str, Any]
     status: Literal["pending", "sent", "failed"] = "pending"
     teams_message_id: str | None = None
@@ -31,6 +32,7 @@ class NotificationSendRequest(BaseModel):
 
     destination_id: str = Field(min_length=1)
     risk_id: str = Field(min_length=1)
+    card_version: Literal["v1", "v2"] = "v1"
 
     @field_validator("destination_id", "risk_id", mode="before")
     @classmethod
@@ -84,6 +86,7 @@ class NotificationListItem(BaseModel):
     channel_id: str | None = None
     notification_type: str | None = None
     view_type: str | None = None
+    card_version: Literal["v1", "v2"] = "v1"
     status: str | None = None
     teams_message_id: str | None = None
     created_at: datetime | None = None

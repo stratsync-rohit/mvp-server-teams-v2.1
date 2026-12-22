@@ -1,0 +1,37 @@
+{
+  "risk_id": "RSK-TEST-1202",
+  "title": "PRODUCT DISCONTINUATION RISK",
+  "reported_date": "2026-12-20T17:37:05Z",
+  "reported_timezone": "Asia/Kolkata",
+  "schema_version": 2,
+  "severity": "high",
+  "severity_label": "High",
+  "industry_name": "Retail",
+  "summary": "Product discontinuation may result in excess inventory and financial losses.",
+  "card_v2": {
+    "brand": "BRAND_Z",
+    "sku": "SKU_X",
+    "stock": 3000,
+    "pending": 1000,
+    "unit_cost": 13,
+    "floor_price": 15,
+    "sell_now_price": 12,
+    "sell_later_price": 10,
+    "discontinuation_months": 3,
+    "currency": "USD",
+    "evidence": [
+      {
+        "title": "Brand discontinuation email",
+        "description": "BRAND_Z will discontinue SKU_X in 3 months."
+      },
+      {
+        "title": "ERP inventory record",
+        "description": "3000 units available at a unit cost of 13 USD."
+      },
+      {
+        "title": "Pending sales order",
+        "description": "1000 units are allocated to a pending order at 15 USD per unit."
+      }
+    ]
+  }
+}

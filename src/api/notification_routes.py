@@ -21,9 +21,13 @@ async def send_notification(
     """Send one Adaptive Card through a previously resolved destination."""
     container = request.app.state.container
     risk = await container.risk_service.get(payload.risk_id)
-    card = container.risk_card_renderer.render_notification(risk)
+    if payload.card_version == "v2":
+        card = container.risk_card_v2_renderer.render_notification(risk)
+    else:
+        card = container.risk_card_renderer.render_notification(risk)
     notification_id = await container.notification_service.send(
-        payload.destination_id, card, risk_id=payload.risk_id
+        payload.destination_id, card, risk_id=payload.risk_id,
+        card_version=payload.card_version,
     )
     return NotificationSendResponse(
         success=True,

@@ -200,6 +200,22 @@ after a restart, so it does not replay stale hourly content.
 4. Confirm no second channel message was created. Disable the profile after the
    test with `docker compose --profile hourly-updates stop hourly-card-updater`.
 
+### V2 financial-card Teams limitations
+
+The V2 financial-risk notification uses Adaptive Cards 1.4 so it can remain a
+single, locally navigable Teams message. Teams does not provide HTML/CSS or a
+native tab element for Adaptive Cards. The Discover, Quantify, and Mitigate
+tabs are therefore clickable `Action.ToggleVisibility` columns with a visual
+text-rule underline; colour, spacing, and the `attention` container background
+remain subject to the Teams host configuration and may differ slightly between
+desktop, web, and mobile clients. The host can also reflow the three footer
+columns on narrow clients.
+
+Toggle visibility is client-side state. Details, Evidence, and the selected
+tab remain open while the user views the same card, but an hourly in-place card
+update replaces the JSON and returns to the default Discover view. The update
+still uses the original activity ID and does not post a new message.
+
 ### Rollback and troubleshooting
 
 Disable the worker profile (or set `HOURLY_CARD_UPDATE_WORKER_ENABLED=false`) to

@@ -9,6 +9,7 @@ from typing import Any
 from src.clients.teams_conversation_client import TeamsConversationClient
 from src.exceptions import AppError, ProviderError
 from src.renderers.teams_risk_card_renderer import TeamsRiskCardRenderer
+from src.renderers.teams_risk_card_v2_renderer import TeamsRiskCardV2Renderer
 from src.services.risk_service import RiskService
 
 
@@ -20,11 +21,13 @@ class TeamsMessageUpdateService:
         risk_service: RiskService,
         renderer: TeamsRiskCardRenderer,
         conversation_client: TeamsConversationClient,
+        v2_renderer: TeamsRiskCardV2Renderer | None = None,
         *,
         update_timeout_seconds: float = 25,
     ) -> None:
         self.risk_service = risk_service
         self.renderer = renderer
+        self.v2_renderer = v2_renderer or TeamsRiskCardV2Renderer()
         self.conversation_client = conversation_client
         self.update_timeout_seconds = update_timeout_seconds
 
@@ -47,7 +50,16 @@ class TeamsMessageUpdateService:
             # Resolved, archived, or missing risks must not be replaced by a
             # new notification. The worker records an actionable terminal state.
             raise PermanentTeamsUpdateError(f"risk is not eligible: {exc.code}") from exc
-        card = self.renderer.render_notification(risk)
+        card_version = notification.get("card_version") or "v1"
+        if card_version == "v2":
+            try:
+                card = self.v2_renderer.render_notification(risk)
+            except AppError as exc:
+                raise PermanentTeamsUpdateError(f"V2 card is invalid: {exc.code}") from exc
+        elif card_version == "v1":
+            card = self.renderer.render_notification(risk)
+        else:
+            raise PermanentTeamsUpdateError("notification has an unsupported card version")
         try:
             await asyncio.wait_for(
                 self.conversation_client.update_card(message_reference, card),

@@ -31,6 +31,7 @@ from src.repositories.reaction_repository import ReactionRepository
 from src.repositories.team_installation_repository import TeamInstallationRepository
 from src.repositories.risk_repository import RiskRepository
 from src.renderers.teams_risk_card_renderer import TeamsRiskCardRenderer
+from src.renderers.teams_risk_card_v2_renderer import TeamsRiskCardV2Renderer
 from src.services.destination_service import DestinationService
 from src.services.installation_service import InstallationService
 from src.services.notification_service import NotificationService
@@ -88,6 +89,7 @@ def create_app() -> FastAPI:
         risk_service = RiskService(RiskRepository(mongo=mongo))
         generic_risk_view_builder = GenericRiskViewBuilder()
         risk_card_renderer = TeamsRiskCardRenderer(generic_risk_view_builder)
+        risk_card_v2_renderer = TeamsRiskCardV2Renderer()
         risk_view_service = RiskViewService(
             risk_service, risk_card_renderer, generic_risk_view_builder
         )
@@ -112,6 +114,7 @@ def create_app() -> FastAPI:
             notification_service=notification_service,
             risk_service=risk_service,
             risk_card_renderer=risk_card_renderer,
+            risk_card_v2_renderer=risk_card_v2_renderer,
             risk_view_service=risk_view_service,
         )
         app.state.settings = settings

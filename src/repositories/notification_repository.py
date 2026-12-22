@@ -24,6 +24,7 @@ class NotificationRepository(MongoRepository):
         "channel_id": 1,
         "notification_type": 1,
         "view_type": 1,
+        "card_version": 1,
         "status": 1,
         "teams_message_id": 1,
         "created_at": 1,

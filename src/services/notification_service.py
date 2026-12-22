@@ -148,7 +148,10 @@ class NotificationService:
             raise AppError("NOTIFICATION_FILTER_INVALID", f"{field} must not be blank.", 422)
         return normalized
 
-    async def send(self, destination_id: str, card: dict[str, Any], *, risk_id: str | None = None) -> str:
+    async def send(
+        self, destination_id: str, card: dict[str, Any], *, risk_id: str | None = None,
+        card_version: str = "v1",
+    ) -> str:
         """Persist pending state, send the card, and finalize send state."""
         destination = await self.destination_service.get(destination_id)
         if destination is None:
@@ -161,6 +164,7 @@ class NotificationService:
                                       "tenant_id": destination.tenant_id,
                                       "team_id": destination.team_id,
                                       "channel_id": destination.channel_id,
+                                      "card_version": card_version,
                                       "card": card, "status": "pending"})
         try:
             result = await self.conversation_client.send_activity(destination.conversation_reference, card)

@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from src.services.notification_service import NotificationService
     from src.services.risk_service import RiskService
     from src.renderers.teams_risk_card_renderer import TeamsRiskCardRenderer
+    from src.renderers.teams_risk_card_v2_renderer import TeamsRiskCardV2Renderer
     from src.services.risk_view_service import RiskViewService
 
 
@@ -28,4 +29,5 @@ class Container:
     notification_service: "NotificationService | None" = None
     risk_service: "RiskService | None" = None
     risk_card_renderer: "TeamsRiskCardRenderer | None" = None
+    risk_card_v2_renderer: "TeamsRiskCardV2Renderer | None" = None
     risk_view_service: "RiskViewService | None" = None

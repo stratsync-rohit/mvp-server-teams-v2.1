@@ -2,14 +2,58 @@
 
 import re
 from datetime import datetime, timezone
-from typing import Any
+from decimal import Decimal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from src.services.risk_timing import RiskTimingService
 
 
 _RISK_ID_PATTERN = re.compile(r"^RSK-[A-Z0-9]{4}-[A-Z0-9]{4}$")
+
+
+class CardV2Evidence(BaseModel):
+    """One source record displayed in the V2 card's evidence drawer."""
+
+    title: str = Field(min_length=1, max_length=160)
+    description: str = Field(min_length=1, max_length=600)
+
+    @field_validator("title", "description", mode="before")
+    @classmethod
+    def normalize_text(cls, value: object) -> str:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("must be a non-empty string")
+        return value.strip()
+
+
+class CardV2Data(BaseModel):
+    """Validated, database-owned inputs for the financial risk card."""
+
+    brand: str = Field(min_length=1, max_length=100)
+    sku: str = Field(min_length=1, max_length=100)
+    stock: int = Field(ge=0, le=10_000_000)
+    pending: int = Field(ge=0, le=10_000_000)
+    unit_cost: Decimal = Field(ge=0, max_digits=18, decimal_places=4)
+    floor_price: Decimal = Field(ge=0, max_digits=18, decimal_places=4)
+    sell_now_price: Decimal = Field(ge=0, max_digits=18, decimal_places=4)
+    sell_later_price: Decimal = Field(ge=0, max_digits=18, decimal_places=4)
+    discontinuation_months: int = Field(ge=0, le=600)
+    currency: Literal["USD", "EUR", "GBP", "INR"]
+    evidence: list[CardV2Evidence] = Field(default_factory=list, max_length=24)
+
+    @field_validator("brand", "sku", mode="before")
+    @classmethod
+    def normalize_identity_text(cls, value: object) -> str:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("must be a non-empty string")
+        return value.strip()
+
+    @model_validator(mode="after")
+    def pending_must_not_exceed_stock(self) -> "CardV2Data":
+        if self.pending > self.stock:
+            raise ValueError("pending must be less than or equal to stock")
+        return self
 
 
 class RiskDocument(BaseModel):
@@ -18,10 +62,11 @@ class RiskDocument(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     risk_id: str
+    card_v2: CardV2Data | None = None
 
     def as_mapping(self) -> dict[str, Any]:
         """Return the safe, schema-evolution-friendly risk mapping."""
-        return self.model_dump()
+        return self.model_dump(exclude_none=True)
 
 
 class RiskCreateRequest(BaseModel):
@@ -34,6 +79,7 @@ class RiskCreateRequest(BaseModel):
     is_active: bool = True
     reported_date: datetime
     reported_timezone: str
+    card_v2: CardV2Data | None = None
 
     @field_validator("title", mode="before")
     @classmethod
@@ -81,6 +127,10 @@ class RiskCreateRequest(BaseModel):
     def as_document(self) -> dict[str, Any]:
         """Return the flexible persistence document supplied by the client."""
         document = self.model_dump(exclude_none=True)
+        # PyMongo does not encode Python Decimal values by default. Keep
+        # monetary input exact and portable as JSON-compatible decimal text.
+        if self.card_v2 is not None:
+            document["card_v2"] = self.card_v2.model_dump(mode="json")
         # Elapsed time is always calculated when a card is rendered. Preserve
         # arbitrary generic fields, but never persist a client-supplied value
         # that could become stale or be treated as authoritative.

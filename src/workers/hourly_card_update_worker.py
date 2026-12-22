@@ -18,6 +18,7 @@ from src.database.mongo import MongoManager
 from src.clients.teams_conversation_client import TeamsConversationClient
 from src.config.settings import get_settings
 from src.renderers.teams_risk_card_renderer import TeamsRiskCardRenderer
+from src.renderers.teams_risk_card_v2_renderer import TeamsRiskCardV2Renderer
 from src.repositories._base import maybe_await, utcnow
 from src.repositories.notification_repository import NotificationRepository
 from src.repositories.risk_repository import RiskRepository
@@ -511,6 +512,7 @@ async def main() -> None:
         renderer = TeamsRiskCardRenderer(GenericRiskViewBuilder())
         updater = TeamsMessageUpdateService(
             RiskService(RiskRepository(mongo=mongo)), renderer, TeamsConversationClient(adapter, settings.microsoft_app_id),
+            TeamsRiskCardV2Renderer(),
             update_timeout_seconds=settings.teams_message_update_timeout_seconds,
         )
         worker = HourlyCardUpdateWorker(
