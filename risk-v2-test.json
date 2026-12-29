@@ -8,6 +8,7 @@
   "severity_label": "High",
   "industry_name": "Retail",
   "summary": "Product discontinuation may result in excess inventory and financial losses.",
+  "synthetic_sample_data": true,
   "card_v2": {
     "brand": "BRAND_Z",
     "sku": "SKU_X",
@@ -21,16 +22,28 @@
     "currency": "USD",
     "evidence": [
       {
-        "title": "Brand discontinuation email",
-        "description": "BRAND_Z will discontinue SKU_X in 3 months."
+        "title": "EMAIL · BRAND EMAIL",
+        "description": "BRAND_Z: discontinuation notice for SKU_X\nFrom: partners@brand-z.example\nTo: category@distributor.example\nDate: Jan 12, 09:20\nSubject: Notice: SKU_X to be discontinued\n\nBody:\nDear partner,\n\nAs part of a range review, SKU_X will be discontinued in 3 months. Marketing support ends on Apr 12 and no further production is planned.\n\nPlease plan your remaining stock accordingly.\n\nRegards,\nBRAND_Z partner team"
       },
       {
-        "title": "ERP inventory record",
-        "description": "3000 units available at a unit cost of 13 USD."
+        "title": "INVENTORY · ERP · STOCK",
+        "description": "Stock record SKU_X\nOn hand: 3,000 units\nUnit cost: $13.00\nStock at cost: $39,000\nAllocated to SO-20917 (pending): 1,000 units\nUnallocated: 2,000 units ($26,000 at cost)"
       },
       {
-        "title": "Pending sales order",
-        "description": "1000 units are allocated to a pending order at 15 USD per unit."
+        "title": "SALES ORDER · CRM · ORDERS",
+        "description": "Pending sales order SO-20917\nCustomer: CUSTOMER_K\nQuantity: 1,000 units of SKU_X\nUnit price: $15.00\nOrder value: $15,000\nProfit at $13 cost: $2,000\nStatus: Pending customer confirmation"
+      },
+      {
+        "title": "EMAIL · CUSTOMER EMAIL",
+        "description": "CUSTOMER_M: enquiry about SKU_X\nFrom: purchasing@customer-m.example\nTo: sales@distributor.example\nDate: Jan 12, 09:35\nSubject: SKU_X end of line stock\n\nBody:\nHi,\n\nWe heard SKU_X may be ending. If you still have stock in a couple of months we could take a quantity at around $10 per unit.\n\nLet us know.\n\nCUSTOMER_M purchasing\n\nThis is an enquiry, not a committed order. A $12 sell-now price is hypothetical in this simulation."
+      },
+      {
+        "title": "POLICY · PRICE POLICY",
+        "description": "Floor price policy, SKU_X\nFloor price: $15.00 per unit\nBelow floor: Requires a price exception approved by Finance\nFull stock at floor: $45,000 potential sales. Not booked revenue; only $15,000 has an identified order."
+      },
+      {
+        "title": "PURCHASE ORDERS · ERP · PURCHASING",
+        "description": "Open purchase orders for SKU_X\nOpen purchase orders: To be reviewed by the Buyer\nQuantities: Unknown\nExposure: Not calculated. No figure is shown until the review is complete."
       }
     ]
   }

@@ -243,7 +243,7 @@ def test_renderer_omits_empty_view_actions_and_missing_block_values():
         },
     })
 
-    assert [action["data"]["view"] for action in card["content"]["actions"]] == ["mitigation"]
+    assert [action["data"]["view"] for action in card["content"]["actions"] if action["data"].get("action") == "show_risk_view"] == ["mitigation"]
     assert "Still renders safely" in _texts(card)
     assert "None" not in _texts(card)
 

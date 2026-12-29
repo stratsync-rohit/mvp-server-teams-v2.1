@@ -71,6 +71,12 @@ class Settings(BaseSettings):
     teams_message_update_timeout_seconds: int = Field(
         default=25, ge=1, le=120, validation_alias="TEAMS_MESSAGE_UPDATE_TIMEOUT_SECONDS"
     )
+    ask_ai_timeout_seconds: int = Field(
+        default=20, ge=1, le=60, validation_alias="ASK_AI_TIMEOUT_SECONDS"
+    )
+    ask_ai_session_ttl_seconds: int = Field(
+        default=1800, ge=60, le=86400, validation_alias="ASK_AI_SESSION_TTL_SECONDS"
+    )
     cors_allowed_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: DEFAULT_CORS_ALLOWED_ORIGINS.copy(),
         validation_alias="CORS_ALLOWED_ORIGINS",

@@ -9,7 +9,7 @@ from typing import Any
 
 from src.exceptions import AppError
 from src.schemas.risk import CardV2Data, RiskDocument
-from src.services.card_v2_financial_calculator import CardV2FinancialCalculator, FinancialScenario
+from src.services.card_v2_financial_calculator import CardV2FinancialCalculator
 from src.services.risk_timing import RiskTimingService
 
 
@@ -50,12 +50,13 @@ class TeamsRiskCardV2Renderer:
         }
         body: list[dict[str, Any]] = content["body"]
         body.extend([
-            self._header(risk, data),
+            {"type": "TextBlock", "text": f"{data.sku} discontinuation: {data.stock:,} units exposed",
+             "weight": "Bolder", "wrap": True},
             self._stage("discover", True, self._discover(data, analysis)),
             self._stage("quantify", False, self._quantify(data, analysis)),
             self._stage("mitigate", False, self._mitigate(data, analysis)),
             self._details(data, analysis),
-            self._evidence(data),
+            self._evidence(data, synthetic_sample=risk.get("synthetic_sample_data") is True),
         ])
         return content
 
@@ -93,15 +94,13 @@ class TeamsRiskCardV2Renderer:
     def _discover(self, data: CardV2Data, analysis: Any) -> list[dict[str, Any]]:
         return [
             self._tabs("discover"),
-            {"type": "TextBlock", "text": "Inventory snapshot", "size": "Medium", "weight": "Bolder", "spacing": "Small"},
-            {"type": "FactSet", "spacing": "Small", "facts": [
-                {"title": "Brand", "value": data.brand},
-                {"title": "SKU", "value": data.sku},
-                {"title": "Discontinuation", "value": f"In {data.discontinuation_months} month(s)"},
-                {"title": "Stock", "value": f"{data.stock:,} units"},
-                {"title": "Pending allocation", "value": f"{data.pending:,} units"},
-                {"title": "Free stock", "value": f"{analysis.free_stock:,} units"},
-            ]},
+            {"type": "TextBlock", "text": (
+                f"• The brand will discontinue {data.sku} in {data.discontinuation_months} months."
+            ), "wrap": True, "spacing": "Small"},
+            {"type": "TextBlock", "text": (
+                f"• Stock: {data.stock} units. {data.pending} are allocated to a pending customer order; "
+                f"{analysis.free_stock} are unallocated."
+            ), "wrap": True, "spacing": "Small"},
             self._footer("discover", len(data.evidence)),
         ]
 
@@ -110,42 +109,58 @@ class TeamsRiskCardV2Renderer:
         later_loss = Decimal(analysis.free_stock) * (data.unit_cost - data.sell_later_price)
         return [
             self._tabs("quantify"),
-            {"type": "TextBlock", "text": "Financial exposure", "size": "Medium", "weight": "Bolder", "spacing": "Small"},
-            {"type": "ColumnSet", "spacing": "Small", "columns": [
-                self._financial_column("WORST-CASE LOSS AT COST", self._money(analysis.stock_at_cost, data.currency), "Attention"),
-                self._financial_column("REVENUE AT RISK", self._money(analysis.floor_revenue, data.currency), "Attention"),
-            ]},
-            {"type": "Container", "style": "emphasis", "spacing": "Small", "items": [
-                {"type": "TextBlock", "text": "Remaining stock", "weight": "Bolder", "wrap": True},
-                {"type": "TextBlock", "text": (
-                    f"{analysis.free_stock:,} free units · cost basis "
-                    f"{self._money(Decimal(analysis.free_stock) * data.unit_cost, data.currency)}"
-                ), "wrap": True, "spacing": "None"},
-            ]},
-            {"type": "TextBlock", "text": "Clearance loss on free stock", "weight": "Bolder", "spacing": "Small"},
-            {"type": "FactSet", "spacing": "None", "facts": [
-                {"title": f"Current selling price ({self._money(data.sell_now_price, data.currency)}/unit)",
-                 "value": self._money(now_loss, data.currency)},
-                {"title": f"Future selling price ({self._money(data.sell_later_price, data.currency)}/unit)",
-                 "value": self._money(later_loss, data.currency)},
-            ]},
+            {"type": "TextBlock", "text": (
+                "Worst case: the pending order is cancelled and no stock is sold"
+            ), "size": "Medium", "weight": "Bolder", "wrap": True, "spacing": "Small"},
+            {"type": "TextBlock", "text": f"• Loss at cost: {self._quantify_money(analysis.stock_at_cost, data.currency)}",
+             "wrap": True, "spacing": "Small"},
+            {"type": "TextBlock", "text": f"• Revenue at risk: {self._quantify_money(analysis.floor_revenue, data.currency)}",
+             "wrap": True, "spacing": "Small"},
+            {"type": "TextBlock", "text": "If the pending order holds", "weight": "Bolder", "wrap": True, "spacing": "Small"},
+            {"type": "TextBlock", "text": (
+                f"• Unallocated stock at risk: {analysis.free_stock:,} units, "
+                f"{self._quantify_money(Decimal(analysis.free_stock) * data.unit_cost, data.currency)} at cost"
+            ), "wrap": True, "spacing": "Small"},
+            {"type": "TextBlock", "text": (
+                f"• Sell now at {self._quantify_money(data.sell_now_price, data.currency)}: "
+                f"{self._quantify_money(now_loss, data.currency)} loss at cost"
+            ), "wrap": True, "spacing": "Small"},
+            {"type": "TextBlock", "text": (
+                f"• Sell later at {self._quantify_money(data.sell_later_price, data.currency)}: "
+                f"{self._quantify_money(later_loss, data.currency)} loss at cost"
+            ), "wrap": True, "spacing": "Small"},
             self._footer("quantify", len(data.evidence)),
         ]
 
     def _mitigate(self, data: CardV2Data, analysis: Any) -> list[dict[str, Any]]:
-        actions = [
-            f"Protect the {data.pending:,}-unit pending allocation at the {self._money(data.floor_price, data.currency)}/unit floor.",
-            f"Target buyers or transfers for {analysis.free_stock:,} free units before the {data.discontinuation_months}-month discontinuation window closes.",
-            f"Use the current clearance price of {self._money(data.sell_now_price, data.currency)}/unit before moving to {self._money(data.sell_later_price, data.currency)}/unit.",
-            "Obtain Finance approval before any sale below the floor-price benchmark.",
-        ]
         return [
             self._tabs("mitigate"),
-            {"type": "TextBlock", "text": "Recovery actions", "size": "Medium", "weight": "Bolder", "spacing": "Small"},
-            {"type": "TextBlock", "text": "\n".join(f"{index}. {action}" for index, action in enumerate(actions, 1)),
-             "wrap": True, "spacing": "Small"},
+            *self._mitigate_content(data, analysis),
             self._footer("mitigate", len(data.evidence)),
         ]
+
+    def _mitigate_content(self, data: CardV2Data, analysis: Any) -> list[dict[str, Any]]:
+        actions = [
+            f"Confirm the pending {data.pending:,} unit order with the customer.",
+            f"Offer the {analysis.free_stock:,} unallocated units to the customer who enquired and to recent buyers of {data.sku}.",
+            f"If the order is cancelled, find buyers for all {data.stock:,} units.",
+        ]
+        return [
+            {"type": "TextBlock", "text": "Mitigate", "size": "Medium", "weight": "Bolder", "spacing": "Medium"},
+            {"type": "TextBlock", "text": "Category manager", "size": "Small", "isSubtle": True},
+            {"type": "TextBlock", "text": "Clear the stock before demand falls", "weight": "Bolder", "wrap": True, "spacing": "Small"},
+            self._proposed_action(f"1. {actions[0]}"),
+            self._proposed_action(f"2. {actions[1]}"),
+            {"type": "TextBlock", "text": f"3. {actions[2]}", "wrap": True, "spacing": "Small"},
+        ]
+
+    @staticmethod
+    def _proposed_action(text: str) -> dict[str, Any]:
+        return {"type": "ColumnSet", "showBorder": True, "roundedCorners": True, "spacing": "Small", "columns": [
+            {"width": "stretch", "items": [{"type": "TextBlock", "text": text, "wrap": True}]},
+            {"width": "auto", "items": [{"type": "Badge", "text": "Proposed", "style": "Informative", "appearance": "Tint",
+                                          "fallback": {"type": "TextBlock", "text": "Proposed", "color": "Accent"}}]},
+        ]}
 
     def _tabs(self, active: str) -> dict[str, Any]:
         """Use supported column select actions; Teams has no native tab control."""
@@ -178,9 +193,13 @@ class TeamsRiskCardV2Renderer:
         following = {"discover": ("Quantify →", "quantify"), "quantify": ("Mitigate →", "mitigate")}.get(active)
         return {"type": "ColumnSet", "separator": True, "spacing": "Medium", "columns": [
             self._navigation_column(previous, "Left"),
-            {"type": "Column", "width": "stretch", "items": [{"type": "ActionSet", "horizontalAlignment": "Center", "actions": [
-                self._expand_action("Details", "details"),
-                self._expand_action(f"Evidence ({evidence_count})", "evidence"),
+            {"type": "Column", "width": "auto", "items": [{"type": "ColumnSet", "horizontalAlignment": "Center", "columns": [
+                {"type": "Column", "width": "auto", "items": [{"type": "ActionSet", "horizontalAlignment": "Center", "actions": [
+                    self._expand_action("Details", "details"),
+                ]}]},
+                {"type": "Column", "width": "auto", "items": [{"type": "ActionSet", "horizontalAlignment": "Center", "actions": [
+                    self._expand_action(f"Evidence ({evidence_count})", "evidence", evidence_count=evidence_count),
+                ]}]},
             ]}]},
             self._navigation_column(following, "Right"),
         ]}
@@ -198,44 +217,143 @@ class TeamsRiskCardV2Renderer:
         return [{"elementId": stage, "isVisible": stage == target} for stage in cls._STAGES]
 
     @staticmethod
-    def _expand_action(title: str, element_id: str) -> dict[str, Any]:
-        return {"type": "Action.ToggleVisibility", "title": title, "targetElements": [element_id]}
+    def _expand_action(title: str, element_id: str, *, evidence_count: int = 0) -> dict[str, Any]:
+        other_panel = {"details": "evidence", "evidence": "details"}[element_id]
+        targets: list[str | dict[str, Any]] = [
+            element_id, {"elementId": other_panel, "isVisible": False},
+        ]
+        if element_id == "evidence":
+            # Revealing the panel must also reveal each stored document body.
+            # Explicit True avoids inverting records on subsequent open/close clicks.
+            targets.extend({"elementId": f"evidence-record-{index}", "isVisible": True}
+                           for index in range(1, evidence_count + 1))
+        return {"type": "Action.ToggleVisibility", "title": title, "targetElements": targets}
 
     def _details(self, data: CardV2Data, analysis: Any) -> dict[str, Any]:
         facts = [
-            {"title": "Unit cost", "value": self._money(data.unit_cost, data.currency)},
-            {"title": "Floor price", "value": self._money(data.floor_price, data.currency)},
-            {"title": "Total stock value at cost", "value": self._money(analysis.stock_at_cost, data.currency)},
-            {"title": "Financial assumptions", "value": "Unsold inventory has zero recovery only in Scenario 1's explicit worst-case model."},
+            {"title": "Units in stock", "value": f"{data.stock:,}"},
+            {"title": "Units on pending customer order", "value": f"{data.pending:,}"},
+            {"title": "Unit cost", "value": self._details_money(data.unit_cost, data.currency)},
+            {"title": "Floor selling price", "value": self._details_money(data.floor_price, data.currency)},
+            {"title": "Clearing price now", "value": self._details_money(data.sell_now_price, data.currency)},
+            {"title": "Customer enquiry price, later", "value": self._details_money(data.sell_later_price, data.currency)},
+            {"title": "Months to discontinuation", "value": str(data.discontinuation_months)},
+            {"title": "Units with no customer", "value": f"{analysis.free_stock:,}"},
+            {"title": "Stock at cost", "value": self._details_money(analysis.stock_at_cost, data.currency)},
         ]
-        items: list[dict[str, Any]] = [{"type": "TextBlock", "text": "Details", "size": "Medium", "weight": "Bolder"}, {"type": "FactSet", "facts": facts}]
-        items.extend(self._scenario_block(scenario, data.currency) for scenario in analysis.scenarios)
+        headers = [
+            "Scenario", "Revenue lost", "Loss at cost on affected units",
+            "Net loss including pending-order profit", "Inventory exposure at cost", "Potential sales proceeds",
+        ]
+        if data.currency == "USD":
+            headers[1:] = [f"{title} ($)" for title in headers[1:]]
+        rows = [self._scenario_row(headers, header=True)]
+        rows.extend(self._scenario_row([
+            f"{scenario.number}. {scenario.assumption}",
+            self._details_money(scenario.revenue_shortfall, data.currency),
+            self._details_money(scenario.loss_at_cost_on_affected_units, data.currency),
+            self._details_money(scenario.net_loss, data.currency),
+            self._details_money(scenario.inventory_exposure_at_cost, data.currency),
+            self._details_money(scenario.proceeds, data.currency),
+        ]) for scenario in analysis.scenarios)
+        items: list[dict[str, Any]] = [
+            {"type": "TextBlock", "text": "Use case 2: where the numbers come from", "size": "Medium", "weight": "Bolder", "wrap": True},
+            {"type": "TextBlock", "text": "Revenue lost at the floor price; losses and capital at cost.", "wrap": True, "spacing": "Small"},
+            {"type": "TextBlock", "text": "1. Inputs", "weight": "Bolder", "spacing": "Medium"},
+            self._inputs_table(facts),
+            {"type": "TextBlock", "text": "2. Exposure by scenario", "weight": "Bolder", "spacing": "Medium"},
+            {"type": "Container", "items": rows},
+            {"type": "TextBlock", "text": (
+                "Pending order profit = 1,000 units x ($15 floor less $13 cost). "
+                "Sales proceeds become cash only when customers pay. Placeholders: all inputs, especially the $13 unit cost."
+            ), "wrap": True, "spacing": "Small"},
+        ]
+        items.extend(self._mitigate_content(data, analysis))
         return {"type": "Container", "id": "details", "isVisible": False, "spacing": "Medium", "items": items}
 
-    def _scenario_block(self, scenario: FinancialScenario, currency: str) -> dict[str, Any]:
-        result_label = "Profit" if scenario.net_result >= 0 else "Loss"
-        result_value = abs(scenario.net_result)
-        return {"type": "Container", "style": "emphasis", "spacing": "Small", "items": [
-            {"type": "TextBlock", "text": f"Scenario {scenario.number}", "weight": "Bolder", "wrap": True},
-            {"type": "TextBlock", "text": scenario.assumption, "size": "Small", "wrap": True},
-            {"type": "FactSet", "facts": [
-                {"title": "Proceeds", "value": self._money(scenario.proceeds, currency)},
-                {"title": result_label, "value": self._money(result_value, currency)},
-                {"title": "Revenue shortfall", "value": self._money(scenario.revenue_shortfall, currency)},
-            ]},
+    @staticmethod
+    def _inputs_table(facts: list[dict[str, str]]) -> dict[str, Any]:
+        """Use compact, flexible rows with Teams-native table framing."""
+        # ColumnSet supplies the column type; omit redundant tags for Teams' size limit.
+        return {"type": "Container", "style": "default", "showBorder": True, "roundedCorners": True,
+                "spacing": "Small", "items": [
+            {"type": "ColumnSet", "spacing": "Small", "separator": index > 0, "columns": [
+                {"width": "stretch", "items": [
+                    {"type": "TextBlock", "text": fact["title"], "wrap": True, "size": "Small"},
+                ]},
+                {"width": "auto", "items": [
+                    {"type": "TextBlock", "text": fact["value"], "horizontalAlignment": "Right", "size": "Small"},
+                ]},
+            ]}
+            for index, fact in enumerate(facts)
         ]}
 
     @staticmethod
-    def _evidence(data: CardV2Data) -> dict[str, Any]:
-        items: list[dict[str, Any]] = [{"type": "TextBlock", "text": "Evidence", "size": "Medium", "weight": "Bolder"}]
+    def _scenario_row(values: list[str], *, header: bool = False) -> dict[str, Any]:
+        """Keep the six-column comparison compatible with Adaptive Cards 1.4."""
+        return {"type": "ColumnSet", "spacing": "Small", "separator": not header, "columns": [
+            {"width": 2 if index == 0 else 1, "items": [
+                {"type": "TextBlock", "text": value, "size": "Small", "wrap": True,
+                 **({"weight": "Bolder"} if header else {})},
+            ]}
+            for index, value in enumerate(values)
+        ]}
+
+    @staticmethod
+    def _evidence(data: CardV2Data, *, synthetic_sample: bool = False) -> dict[str, Any]:
+        count = len(data.evidence)
+        items: list[dict[str, Any]] = [
+            {"type": "TextBlock", "text": "Source Evidence", "size": "Medium", "weight": "Bolder"},
+            {"type": "TextBlock", "text": f"Product discontinuation · {count} of {count} documents available", "wrap": True, "spacing": "Small"},
+        ]
+        if synthetic_sample:
+            items.append({"type": "TextBlock", "text": "Synthetic sample data", "size": "Small", "isSubtle": True, "wrap": True, "spacing": "Small"})
         if data.evidence:
-            items.extend({"type": "Container", "spacing": "Small", "items": [
-                {"type": "TextBlock", "text": evidence.title, "weight": "Bolder", "wrap": True},
-                {"type": "TextBlock", "text": evidence.description, "wrap": True, "spacing": "None"},
-            ]} for evidence in data.evidence)
+            for index, evidence in enumerate(data.evidence, 1):
+                # Source-labelled demo records use the first description line
+                # as their document title; plain title/description records still work.
+                document_title, newline, description = evidence.description.partition("\n")
+                header: list[dict[str, Any]] = []
+                if newline:
+                    header.append({"type": "TextBlock", "text": evidence.title, "size": "Small", "isSubtle": True, "wrap": True})
+                else:
+                    document_title, description = evidence.title, evidence.description
+                header.append({"type": "TextBlock", "text": document_title, "weight": "Bolder", "wrap": True, "spacing": "None"})
+                # Preview existing text without rewriting the source document.
+                # For emails, skip envelope fields and the opening salutation.
+                email_body = description.partition("\n\nBody:\n")[2]
+                if email_body:
+                    greeting, paragraph_break, message = email_body.partition("\n\n")
+                    summary = message.partition("\n\n")[0] if paragraph_break else greeting
+                else:
+                    summary = "\n".join(description.splitlines()[:2])
+                header.append({"type": "TextBlock", "text": summary, "size": "Small", "isSubtle": True,
+                               "wrap": True, "maxLines": 2, "spacing": "Small"})
+                record_id = f"evidence-record-{index}"
+                items.append({"type": "Container", "style": "emphasis", "spacing": "Medium",
+                              "separator": True, "bleed": False, "items": [
+                    {"type": "Container", "selectAction": {
+                        "type": "Action.ToggleVisibility", "title": document_title, "targetElements": [record_id],
+                    }, "items": header},
+                    {"type": "Container", "id": record_id, "isVisible": False, "spacing": "Small", "separator": True, "items": [
+                        {"type": "TextBlock", "text": description, "wrap": True, "spacing": "None"},
+                    ]},
+                ]})
         else:
             items.append({"type": "TextBlock", "text": "No evidence records are stored for this risk.", "isSubtle": True, "wrap": True})
         return {"type": "Container", "id": "evidence", "isVisible": False, "spacing": "Medium", "items": items}
+
+    @classmethod
+    def _details_money(cls, value: Decimal, currency: str) -> str:
+        """Keep Quantify's numeric format without dollar signs in Details tables."""
+        return cls._quantify_money(value, currency).removeprefix("$")
+
+    @classmethod
+    def _quantify_money(cls, value: Decimal, currency: str) -> str:
+        """Display USD as whole dollars only in Quantify and its details."""
+        if currency == "USD":
+            return f"${value:,.0f}"
+        return cls._money(value, currency)
 
     @classmethod
     def _money(cls, value: Decimal, currency: str) -> str:

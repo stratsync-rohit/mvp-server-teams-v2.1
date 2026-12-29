@@ -86,7 +86,9 @@ class MongoManager:
                 [("teams_message_id", 1)],
                 [("destination_id", 1), ("created_at", -1)],
                 [("status", 1), ("update_eligible", 1), ("last_successful_checkpoint", 1)],
+                [("notification_id", 1), ("tenant_id", 1), ("team_id", 1), ("channel_id", 1), ("teams_message_id", 1)],
             ],
+            "ask_ai_sessions": [[("session_id", 1)], [("expires_at", 1)]],
             "hourly_card_update_leases": [[("lease_name", 1)]],
             "notification_reactions": [[("notification_id", 1), ("reaction", 1), ("user_aad_id", 1)]],
             "processed_activities": [[("activity_id", 1)]],
@@ -98,9 +100,14 @@ class MongoManager:
                 unique = collection_name in {
                     "teams_installations", "teams_discovered_channels", "destinations", "processed_activities",
                     "risks", "hourly_card_update_leases",
+                    "ask_ai_sessions",
                 }
+                ttl_seconds = 0 if collection_name == "ask_ai_sessions" and index == [("expires_at", 1)] else None
                 try:
-                    await collection.create_index(index, background=True, unique=unique)
+                    kwargs = {"background": True, "unique": unique}
+                    if ttl_seconds is not None:
+                        kwargs["expireAfterSeconds"] = ttl_seconds
+                    await collection.create_index(index, **kwargs)
                 except Exception as exc:
                     # Existing deployments may have the same key pattern with
                     # older options. Never drop/rebuild an index during startup;

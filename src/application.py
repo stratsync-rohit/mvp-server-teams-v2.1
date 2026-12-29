@@ -30,6 +30,7 @@ from src.repositories.processed_activity_repository import ProcessedActivityRepo
 from src.repositories.reaction_repository import ReactionRepository
 from src.repositories.team_installation_repository import TeamInstallationRepository
 from src.repositories.risk_repository import RiskRepository
+from src.repositories.ask_ai_session_repository import AskAISessionRepository
 from src.renderers.teams_risk_card_renderer import TeamsRiskCardRenderer
 from src.renderers.teams_risk_card_v2_renderer import TeamsRiskCardV2Renderer
 from src.services.destination_service import DestinationService
@@ -40,12 +41,13 @@ from src.services.risk_view_service import RiskViewService
 from src.services.generic_risk_view_builder import GenericRiskViewBuilder
 from src.services.reaction_service import ReactionService
 from src.services.teams_service import TeamsService
+from src.services.risk_chat_service import RiskChatAgent, RiskChatService
 from src.utils.logger import configure_logging
 
 logger = logging.getLogger(__name__)
 
 
-def create_app() -> FastAPI:
+def create_app(*, risk_chat_agent: RiskChatAgent | None = None) -> FastAPI:
     """Create the FastAPI application and wire its runtime dependencies."""
 
     settings = get_settings()
@@ -87,6 +89,12 @@ def create_app() -> FastAPI:
             reaction_repository=reaction_repository,
         )
         risk_service = RiskService(RiskRepository(mongo=mongo))
+        risk_chat_service = RiskChatService(
+            notification_repository, AskAISessionRepository(mongo=mongo), risk_service,
+            agent=risk_chat_agent,
+            timeout_seconds=settings.ask_ai_timeout_seconds,
+            session_ttl_seconds=settings.ask_ai_session_ttl_seconds,
+        )
         generic_risk_view_builder = GenericRiskViewBuilder()
         risk_card_renderer = TeamsRiskCardRenderer(generic_risk_view_builder)
         risk_card_v2_renderer = TeamsRiskCardV2Renderer()
@@ -102,6 +110,7 @@ def create_app() -> FastAPI:
             reaction_service=reaction_service,
             risk_view_service=risk_view_service,
             notification_service=notification_service,
+            risk_chat_service=risk_chat_service,
             processed_activity_repository=ProcessedActivityRepository(mongo=mongo),
             debug_activity_logging=settings.teams_debug_activity_logging,
         )
@@ -116,6 +125,7 @@ def create_app() -> FastAPI:
             risk_card_renderer=risk_card_renderer,
             risk_card_v2_renderer=risk_card_v2_renderer,
             risk_view_service=risk_view_service,
+            risk_chat_service=risk_chat_service,
         )
         app.state.settings = settings
         logger.info("application_started")

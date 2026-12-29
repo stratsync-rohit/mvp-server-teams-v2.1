@@ -152,12 +152,24 @@ class TeamsConversationClient:
         return {
             "conversation_reference": reference,
             "conversation_id": conversation_id,
+            # channel_id comes from authenticated channelData and remains
+            # stable when an incoming task/fetch conversation gains a
+            # ;messageid=<root activity> suffix.
+            "channel_conversation_id": self._stable_channel_conversation_id(
+                channel_id or conversation_id
+            ),
             "activity_id": message_id,
             "service_url": service_url,
             "tenant_id": tenant_id,
             "channel_id": channel_id,
             "bot_id": self.bot_id,
         }
+
+    @staticmethod
+    def _stable_channel_conversation_id(value: str) -> str:
+        """Drop Teams' task-module message suffix from a channel identity."""
+        marker_index = value.lower().find(";messageid=")
+        return value[:marker_index] if marker_index >= 0 else value
 
     async def update_card(
         self, message_reference: Mapping[str, Any], card: dict[str, Any]

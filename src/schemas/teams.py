@@ -37,6 +37,7 @@ class TeamsContext(BaseModel):
     channel_id: str | None = None
     channel_name: str | None = None
     conversation_id: str | None = None
+    channel_conversation_id: str | None = None
     conversation_type: str | None = None
     service_url: str | None = None
     recipient_id: str | None = None
@@ -53,18 +54,43 @@ class TeamsContext(BaseModel):
         tenant = _as_mapping(channel_data.get("tenant"))
         team = _as_mapping(channel_data.get("team"))
         channel = _as_mapping(channel_data.get("channel"))
+        conversation_id = conversation.get("id")
+        channel_id = channel.get("id")
         return cls(
             tenant_id=tenant.get("id") or conversation.get("tenantId"),
             team_id=team.get("id"),
             team_name=team.get("name"),
-            channel_id=channel.get("id"),
+            channel_id=channel_id,
             channel_name=channel.get("name"),
-            conversation_id=conversation.get("id"),
+            conversation_id=conversation_id,
+            # Channel task-module invokes add ``;messageid=<activity>`` to
+            # conversation.id.  channelData.channel.id is the stable channel
+            # conversation identity supplied by Teams, so prefer it whenever
+            # it is present.  The fallback keeps older/minimal activities
+            # usable without treating the message suffix as conversation data.
+            channel_conversation_id=_stable_channel_conversation_id(
+                channel_id, conversation_id
+            ),
             conversation_type=conversation.get("conversationType"),
             service_url=data.get("serviceUrl") or data.get("service_url"),
             recipient_id=recipient.get("id"),
             sender_id=sender.get("id"),
         )
+
+
+def _stable_channel_conversation_id(
+    channel_id: Any, conversation_id: Any,
+) -> str | None:
+    """Return a channel identity without Teams' per-message suffix."""
+    value = channel_id if isinstance(channel_id, str) and channel_id.strip() else conversation_id
+    if not isinstance(value, str):
+        return None
+    normalized = value.strip()
+    marker = ";messageid="
+    marker_index = normalized.lower().find(marker)
+    if marker_index >= 0:
+        normalized = normalized[:marker_index]
+    return normalized or None
 
 
 class InstallationSelectedChannel(BaseModel):

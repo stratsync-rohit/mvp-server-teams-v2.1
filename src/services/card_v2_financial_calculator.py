@@ -17,6 +17,13 @@ class FinancialScenario:
     proceeds: Decimal
     net_result: Decimal
     revenue_shortfall: Decimal
+    loss_at_cost_on_affected_units: Decimal
+    inventory_exposure_at_cost: Decimal
+
+    @property
+    def net_loss(self) -> Decimal:
+        """Express the existing net result as a signed loss (negative for profit)."""
+        return -self.net_result
 
 
 @dataclass(frozen=True)
@@ -35,6 +42,7 @@ class CardV2FinancialCalculator:
     def calculate(data: CardV2Data) -> FinancialAnalysis:
         free_stock = data.stock - data.pending
         cost_basis = Decimal(data.stock) * data.unit_cost
+        free_cost_basis = Decimal(free_stock) * data.unit_cost
         floor_revenue = Decimal(data.stock) * data.floor_price
         pending_revenue = Decimal(data.pending) * data.floor_price
         proceeds = (
@@ -53,20 +61,26 @@ class CardV2FinancialCalculator:
             "Pending order holds at the floor price; free inventory sells later.",
             "Pending order holds at the floor price; free inventory sells now.",
         )
-        scenarios = tuple(
-            FinancialScenario(
+        scenarios = []
+        for index, value in enumerate(proceeds):
+            pending_holds = index in (1, 4, 5)
+            affected_cost = free_cost_basis if pending_holds else cost_basis
+            affected_proceeds = value - pending_revenue if pending_holds else value
+            # Exposure is inventory left unsold, separate from sales proceeds.
+            unsold_cost = cost_basis if index == 0 else free_cost_basis if index == 1 else Decimal("0")
+            scenarios.append(FinancialScenario(
                 number=index + 1,
                 assumption=assumptions[index],
                 proceeds=value,
                 net_result=value - cost_basis,
                 revenue_shortfall=floor_revenue - value,
-            )
-            for index, value in enumerate(proceeds)
-        )
+                loss_at_cost_on_affected_units=affected_cost - affected_proceeds,
+                inventory_exposure_at_cost=unsold_cost,
+            ))
         return FinancialAnalysis(
             free_stock=free_stock,
             stock_at_cost=cost_basis,
             floor_revenue=floor_revenue,
             pending_revenue=pending_revenue,
-            scenarios=scenarios,
+            scenarios=tuple(scenarios),
         )

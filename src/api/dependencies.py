@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from src.renderers.teams_risk_card_renderer import TeamsRiskCardRenderer
     from src.renderers.teams_risk_card_v2_renderer import TeamsRiskCardV2Renderer
     from src.services.risk_view_service import RiskViewService
+    from src.services.risk_chat_service import RiskChatService
 
 
 @dataclass
@@ -31,3 +32,4 @@ class Container:
     risk_card_renderer: "TeamsRiskCardRenderer | None" = None
     risk_card_v2_renderer: "TeamsRiskCardV2Renderer | None" = None
     risk_view_service: "RiskViewService | None" = None
+    risk_chat_service: "RiskChatService | None" = None

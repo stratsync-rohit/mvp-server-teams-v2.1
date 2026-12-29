@@ -81,6 +81,26 @@ class NotificationRepository(MongoRepository):
             query["tenant_id"] = tenant_id
         return await maybe_await(self.collection.find_one(query))
 
+    async def find_for_ask_ai(
+        self, *, notification_id: str,
+    ) -> list[dict[str, Any]]:
+        """Load only the exact persisted card capability for Ask AI.
+
+        Fetch at most two records so duplicate/corrupt historical records are
+        treated as an authorization failure instead of silently picking one.
+        The service validates the tenant, team, channel, root activity, and
+        card risk against this record after loading it.  Keeping this lookup
+        keyed solely by notification_id prevents any risk-id based fallback.
+        """
+        query = {
+            "notification_id": notification_id,
+            "status": "sent",
+        }
+        cursor = self.collection.find(query)
+        if hasattr(cursor, "limit"):
+            cursor = cursor.limit(2)
+        return (await self._collect(cursor))[:2]
+
     async def list(
         self,
         *,

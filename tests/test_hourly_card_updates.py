@@ -66,6 +66,23 @@ async def test_successful_initial_send_persists_sanitized_exact_message_referenc
     assert "secret" not in str(persisted)
 
 
+def test_message_reference_persists_stable_channel_identity_for_task_module_resolution():
+    client = TeamsConversationClient(object(), "bot-1")
+    stable_channel_id = "19:channel@thread.tacv2"
+
+    reference = client.build_message_reference(
+        {
+            "channelId": "msteams",
+            "serviceUrl": "https://service.example",
+            "conversation": {"id": f"{stable_channel_id};messageid=root-message"},
+        },
+        message_id="root-message", tenant_id="tenant-1", channel_id=stable_channel_id,
+    )
+
+    assert reference["conversation_id"] == f"{stable_channel_id};messageid=root-message"
+    assert reference["channel_conversation_id"] == stable_channel_id
+
+
 @pytest.mark.asyncio
 async def test_authenticated_update_reuses_original_activity_and_conversation_without_sending():
     updates = []

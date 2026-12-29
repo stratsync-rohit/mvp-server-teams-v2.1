@@ -232,8 +232,21 @@ class TeamsRiskCardRenderer:
                     "view": view_name,
                 },
             })
-        if actions:
-            content["actions"] = actions
+        # ``Action.Submit`` with this Teams extension is the supported task
+        # module launch mechanism for a card sent as a Bot Framework message.
+        # The notification service attaches the opaque notification_id only
+        # after the message is persisted; never put risk content in the card
+        # action beyond its display identifier.
+        actions.append({
+            "type": "Action.Submit",
+            "title": "Ask AI",
+            "data": {
+                "action": "ask_ai",
+                "risk_id": risk_id,
+                "msteams": {"type": "task/fetch"},
+            },
+        })
+        content["actions"] = actions
 
     def _render_block(
         self,

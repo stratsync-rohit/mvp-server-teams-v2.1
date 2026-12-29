@@ -5,7 +5,12 @@ from typing import Any
 
 from botbuilder.core import TurnContext
 from botbuilder.core.teams import TeamsActivityHandler
-from botbuilder.schema import AdaptiveCardInvokeResponse
+from botbuilder.schema import AdaptiveCardInvokeResponse, Attachment
+from botbuilder.schema.teams import (
+    TaskModuleContinueResponse,
+    TaskModuleResponse,
+    TaskModuleTaskInfo,
+)
 
 from src.bot.diagnostics.activity_logger import (
     activity_metadata,
@@ -25,6 +30,7 @@ class RiskBot(TeamsActivityHandler):
                  reaction_service: Any | None = None,
                  risk_view_service: Any | None = None,
                  notification_service: Any | None = None,
+                 risk_chat_service: Any | None = None,
                  processed_activity_repository: Any | None = None,
                  *, debug_activity_logging: bool = False) -> None:
         super().__init__()
@@ -33,6 +39,7 @@ class RiskBot(TeamsActivityHandler):
         self.reaction_service = reaction_service
         self.risk_view_service = risk_view_service
         self.notification_service = notification_service
+        self.risk_chat_service = risk_chat_service
         self.processed_activity_repository = processed_activity_repository
         self.debug_activity_logging = debug_activity_logging
 
@@ -212,6 +219,51 @@ class RiskBot(TeamsActivityHandler):
             type="application/vnd.microsoft.activity.message",
             value={"text": ""},
         )
+
+    async def on_teams_task_module_fetch(
+        self, turn_context: TurnContext, task_module_request: Any,
+    ) -> TaskModuleResponse:
+        """Open the Teams task module from an Action.Submit task/fetch card action."""
+        await self._register_channel_from_activity(turn_context)
+        data = getattr(task_module_request, "data", None)
+        if self._task_action(data) != "ask_ai" or self.risk_chat_service is None:
+            return self._task_response(self._task_error_card("Ask AI is unavailable for this card."))
+        card = await self.risk_chat_service.open_dialog(turn_context.activity, data)
+        return self._task_response(card)
+
+    async def on_teams_task_module_submit(
+        self, turn_context: TurnContext, task_module_request: Any,
+    ) -> TaskModuleResponse:
+        """Return a replacement task-module card with an answer/follow-up box."""
+        await self._register_channel_from_activity(turn_context)
+        data = getattr(task_module_request, "data", None)
+        if self._task_action(data) != "ask_ai_question" or self.risk_chat_service is None:
+            return self._task_response(self._task_error_card("Ask AI is unavailable for this dialog."))
+        card = await self.risk_chat_service.answer(turn_context.activity, data)
+        return self._task_response(card)
+
+    @staticmethod
+    def _task_action(data: Any) -> str | None:
+        value = data.get("action") if isinstance(data, dict) else getattr(data, "action", None)
+        return value if isinstance(value, str) else None
+
+    @staticmethod
+    def _task_error_card(message: str) -> dict[str, Any]:
+        return {
+            "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+            "type": "AdaptiveCard", "version": "1.4",
+            "body": [{"type": "TextBlock", "text": message, "color": "Attention", "wrap": True}],
+        }
+
+    @staticmethod
+    def _task_response(card: dict[str, Any]) -> TaskModuleResponse:
+        """Use the SDK's TaskModuleResponse/Attachment schema, not raw JSON."""
+        return TaskModuleResponse(task=TaskModuleContinueResponse(value=TaskModuleTaskInfo(
+            title="Ask AI", height="large", width="large",
+            card=Attachment(
+                content_type="application/vnd.microsoft.card.adaptive", content=card,
+            ),
+        )))
 
     @staticmethod
     def _invoke_error(status_code: int, code: str, message: str) -> AdaptiveCardInvokeResponse:

@@ -73,13 +73,17 @@ def test_notification_actions_are_dynamic_and_identifier_only():
     card = TeamsRiskCardRenderer().render_notification(_risk())
     actions = card["content"]["actions"]
 
-    assert [action["title"] for action in actions] == ["Customer Targets", "Mitigation Plan"]
-    assert all(action["type"] == "Action.Execute" for action in actions)
-    assert [action["data"] for action in actions] == [
+    assert [action["title"] for action in actions] == ["Customer Targets", "Mitigation Plan", "Ask AI"]
+    assert [action["type"] for action in actions[:-1]] == ["Action.Execute", "Action.Execute"]
+    assert [action["data"] for action in actions[:-1]] == [
         {"action": "show_risk_view", "risk_id": "RSK-1", "view": "details"},
         {"action": "show_risk_view", "risk_id": "RSK-1", "view": "mitigation"},
     ]
-    assert all(set(action["data"]) == {"action", "risk_id", "view"} for action in actions)
+    assert all(set(action["data"]) == {"action", "risk_id", "view"} for action in actions[:-1])
+    assert actions[-1] == {
+        "type": "Action.Submit", "title": "Ask AI",
+        "data": {"action": "ask_ai", "risk_id": "RSK-1", "msteams": {"type": "task/fetch"}},
+    }
     assert "must-not-leak" not in json.dumps(actions)
 
 
@@ -89,7 +93,7 @@ def test_missing_view_omits_only_that_button_and_metric_status_is_not_visible():
     card = TeamsRiskCardRenderer().render_notification(risk)
     texts = _texts(card)
 
-    assert [action["data"]["view"] for action in card["content"]["actions"]] == ["details"]
+    assert [action["data"]["view"] for action in card["content"]["actions"] if action["data"].get("action") == "show_risk_view"] == ["details"]
     assert "good" not in texts
     assert "Floor Price" in texts
     assert "S$60/unit" in texts

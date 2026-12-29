@@ -216,7 +216,75 @@ tab remain open while the user views the same card, but an hourly in-place card
 update replaces the JSON and returns to the default Discover view. The update
 still uses the original activity ID and does not post a new message.
 
-### Rollback and troubleshooting
+## Ask AI risk dialog
+
+Both V1 and V2 notification cards include an **Ask AI** `Action.Submit` action
+with Teams `msteams.type: task/fetch`. This is the task-module mechanism for
+an Adaptive Card delivered as a normal Bot Framework channel message; it is
+not a messaging-extension-only action. The installed Bot Framework Python SDK
+(`botbuilder-core`/`botbuilder-schema` 4.17.0) dispatches the resulting
+`task/fetch` and `task/submit` invokes to
+`TeamsActivityHandler.on_teams_task_module_fetch` and
+`on_teams_task_module_submit` respectively. The bot returns the SDK's
+`TaskModuleResponse → TaskModuleContinueResponse → TaskModuleTaskInfo` with
+an Adaptive Card attachment.
+
+The server stamps each delivered Ask AI action with its opaque
+`notification_id` after persisting the notification. On dialog launch and on
+every follow-up it verifies the notification ID, original Teams message ID,
+tenant, team, channel, conversation, and signed-in Teams sender before loading
+the latest active risk. A short-lived Mongo `ask_ai_sessions` record contains
+only these identifiers and an expiry; it never stores question text, answers,
+access tokens, or a risk payload. An unresolvable or ambiguous notification is
+rejected before any agent call. V2 requests also include the existing Decimal
+calculator's authoritative results in the agent input.
+
+### Foundry configuration
+
+This repository does not contain a Microsoft Foundry client, credential, or
+risk-chat service to reuse. `create_app` therefore accepts the existing
+application integration as `risk_chat_agent`, implementing:
+
+```python
+async def ask(*, question, risk, context) -> str: ...
+```
+
+That adapter owns its established Foundry authentication and may use
+`context.session_id` for Foundry-native follow-up state. It must use read-only
+tools and must instruct the agent to cite only the supplied latest risk,
+evidence, and `authoritative_financials`; it must not fabricate missing facts
+or recalculate V2 finances. Without an injected adapter the dialog opens but
+returns a safe “Ask AI is unavailable” response. `ASK_AI_TIMEOUT_SECONDS`
+(default `20`, maximum `60`) bounds each call and
+`ASK_AI_SESSION_TTL_SECONDS` (default `1800`) limits the identifier-only
+session record. Throttling, timeout, empty input, unavailable-agent, and other
+provider failures leave the dialog open for retry without exposing provider
+details. Teams shows its native submit/loading indicator while the bounded
+`task/submit` request is in flight; the dialog's reserved Answer panel is
+replaced with the response or a recoverable error card.
+
+### Teams verification and troubleshooting
+
+1. Install a manifest that permits task modules, resolve a destination, and
+   send a newly rendered V1 or V2 notification (existing old messages do not
+   gain the action until the hourly refresh or a new send).
+2. Select **Ask AI** from the original channel card. Confirm the task module
+   shows the risk title and ID; submit a question, then a follow-up.
+3. If Teams does not open a dialog, verify that the client/tenant allows task
+   modules and that the action still contains
+   `msteams: {"type": "task/fetch"}` after delivery. Some older Teams clients
+   or tenant policies can reject task modules.
+4. “Could not be resolved uniquely” means the stored notification/message
+   reference or current channel context does not match; resend from an active
+   destination rather than editing stored message IDs.
+5. A user/conversation permission error intentionally does not disclose risk
+   information. Check that the request originated from the original channel
+   message and signed-in Teams user.
+6. For timeout, throttling, or Foundry errors, retry from the still-open
+   dialog. Inspect the Foundry adapter's safe operational telemetry; this bot
+   deliberately does not log agent payloads or credentials.
+
+## Rollback and troubleshooting
 
 Disable the worker profile (or set `HOURLY_CARD_UPDATE_WORKER_ENABLED=false`) to
 stop future updates without changing sent cards or deleting notification data.
@@ -231,7 +299,8 @@ host permissions and tenant policy cannot be proven by mocked unit tests.
 MongoDB is started by Docker Compose with the named `mongodb_data` volume.
 Application collections are `teams_installations`,
 `teams_discovered_channels`, `destinations`, `notifications`,
-`notification_reactions`, and `processed_activities`. Do not run
+`notification_reactions`, `processed_activities`, and short-lived
+`ask_ai_sessions`. Do not run
 `docker compose down -v`; existing Mongo data must remain recoverable.
 
 Set `TEAMS_DEBUG_ACTIVITY_LOGGING=true` only for development diagnostics. Raw

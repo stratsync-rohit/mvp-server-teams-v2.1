@@ -11,6 +11,7 @@ from src.exceptions import AppError, ProviderError
 from src.renderers.teams_risk_card_renderer import TeamsRiskCardRenderer
 from src.renderers.teams_risk_card_v2_renderer import TeamsRiskCardV2Renderer
 from src.services.risk_service import RiskService
+from src.services.ask_ai_card import bind_ask_ai_notification
 
 
 class TeamsMessageUpdateService:
@@ -60,6 +61,7 @@ class TeamsMessageUpdateService:
             card = self.renderer.render_notification(risk)
         else:
             raise PermanentTeamsUpdateError("notification has an unsupported card version")
+        card = bind_ask_ai_notification(card, str(notification.get("notification_id") or ""))
         try:
             await asyncio.wait_for(
                 self.conversation_client.update_card(message_reference, card),

@@ -113,7 +113,7 @@ def test_explicit_views_remain_authoritative_and_are_not_replaced():
     assert normalized["views"] == risk["views"]
     assert "Explicit notification" in json.dumps(card)
     assert "included only in generated views" not in json.dumps(card)
-    assert [action["data"]["view"] for action in card["content"]["actions"]] == [
+    assert [action["data"]["view"] for action in card["content"]["actions"] if action["data"].get("action") == "show_risk_view"] == [
         "details", "mitigation"
     ]
 
@@ -129,12 +129,13 @@ def test_generic_notification_has_view_details_action_and_valid_adaptive_card_js
     assert card["content"]["msteams"] == {"width": "Full"}
     assert json.loads(json.dumps(card)) == card
     assert "Arbitrary Custom Field" in json.dumps(card)
-    assert card["content"]["actions"] == [{
+    assert card["content"]["actions"][:-1] == [{
         "type": "Action.Execute",
         "title": "View Details",
         "verb": "show_risk_view",
         "data": {"action": "show_risk_view", "risk_id": "RSK-1", "view": "details"},
     }]
+    assert card["content"]["actions"][-1]["data"]["msteams"] == {"type": "task/fetch"}
 
 
 @pytest.mark.asyncio

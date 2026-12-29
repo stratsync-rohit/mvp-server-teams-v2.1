@@ -19,6 +19,7 @@ from src.schemas.notification import (
 from src.schemas.reaction import NotificationReactionsData, ReactionReadItem
 from src.schemas.teams import TeamsContext
 from src.services.destination_service import DestinationService
+from src.services.ask_ai_card import bind_ask_ai_notification
 
 
 class NotificationService:
@@ -159,6 +160,7 @@ class NotificationService:
         if not destination.is_active or not destination.conversation_reference:
             raise AppError("DESTINATION_UNAVAILABLE", "The destination is not available for sending.", 409)
         notification_id = str(uuid4())
+        card = bind_ask_ai_notification(card, notification_id)
         await self.repository.create({"notification_id": notification_id,
                                       "destination_id": destination_id, "risk_id": risk_id,
                                       "tenant_id": destination.tenant_id,
@@ -218,6 +220,7 @@ class NotificationService:
                 409,
             )
         notification_id = str(uuid4())
+        card = bind_ask_ai_notification(card, notification_id)
         await self.repository.create({
             "notification_id": notification_id,
             "destination_id": destination_id,
