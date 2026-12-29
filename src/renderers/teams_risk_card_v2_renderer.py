@@ -335,7 +335,7 @@ class TeamsRiskCardV2Renderer:
             {"type": "TextBlock", "text": f"Product discontinuation · {count} of {count} documents available", "wrap": True, "spacing": "Small"},
         ]
         if synthetic_sample:
-            items.append({"type": "TextBlock", "text": "Synthetic sample data", "size": "Small", "isSubtle": True, "wrap": True, "spacing": "Small"})
+            items[1]["text"] += ". Sample data with synthetic names; nothing here is a real message or record."
         if data.evidence:
             for index, evidence in enumerate(data.evidence, 1):
                 # Source-labelled demo records use the first description line
