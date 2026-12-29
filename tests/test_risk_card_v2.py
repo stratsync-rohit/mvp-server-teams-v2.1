@@ -35,9 +35,83 @@ def _risk() -> dict:
     }
 
 
+def _check_teams_v2_content(content):
+    """Strict 1.4 profile for every element/action this renderer emits.
+
+    Based on https://learn.microsoft.com/adaptive-cards/schema-explorer/ .
+    An allowlist also rejects host extensions that a permissive schema may
+    ignore. Traverse hidden content and action/fallback objects as well.
+    """
+    assert content["type"] == "AdaptiveCard"
+    assert content["version"] == "1.4"
+    assert tuple(map(int, content["version"].split("."))) <= (1, 6)
+    common = {"type", "id", "spacing", "separator", "isVisible", "fallback"}
+    properties = {
+        "AdaptiveCard": {"type", "$schema", "version", "msteams", "body"},
+        "Container": common | {"style", "bleed", "items", "selectAction"},
+        "ColumnSet": common | {"style", "columns", "horizontalAlignment", "selectAction"},
+        "Column": common | {"width", "items", "selectAction"},
+        "TextBlock": common | {"text", "weight", "size", "wrap", "color", "isSubtle",
+                               "horizontalAlignment", "maxLines"},
+        "ActionSet": common | {"horizontalAlignment", "actions"},
+        "Action.ToggleVisibility": {"type", "title", "targetElements"},
+    }
+    ids, targets = set(), set()
+
+    def check(node, path="content"):
+        assert isinstance(node, dict), path
+        kind = node.get("type")
+        assert kind in properties, f"{path}: missing/unsupported type {kind!r}"
+        assert not (set(node) - properties[kind]), f"{path}: unsupported properties {set(node) - properties[kind]}"
+        if "id" in node:
+            assert isinstance(node["id"], str) and node["id"] not in ids, path
+            ids.add(node["id"])
+        if kind == "TextBlock":
+            assert isinstance(node.get("text"), str), path
+        for key in ("isVisible", "separator", "wrap", "isSubtle", "bleed"):
+            if key in node:
+                assert isinstance(node[key], bool), path
+        for key, values in {
+            "spacing": {"None", "Small", "Default", "Medium", "Large", "ExtraLarge", "Padding"},
+            "weight": {"Default", "Lighter", "Bolder"},
+            "size": {"Default", "Small", "Medium", "Large", "ExtraLarge"},
+            "color": {"Default", "Dark", "Light", "Accent", "Good", "Warning", "Attention"},
+            "horizontalAlignment": {"Left", "Center", "Right"},
+            "style": {"default", "emphasis", "good", "attention", "warning", "accent"},
+        }.items():
+            if key in node:
+                assert node[key] in values, f"{path}.{key}"
+        if kind == "Action.ToggleVisibility":
+            assert isinstance(node.get("title"), str), path
+            assert isinstance(node.get("targetElements"), list) and node["targetElements"], path
+            for target in node["targetElements"]:
+                if isinstance(target, str):
+                    targets.add(target)
+                else:
+                    # TargetElement is a descriptor, not an element: no type required.
+                    assert set(target) <= {"elementId", "isVisible"}, path
+                    assert isinstance(target.get("elementId"), str), path
+                    if "isVisible" in target:
+                        assert isinstance(target["isVisible"], bool), path
+                    targets.add(target["elementId"])
+        for key in ("body", "items", "columns", "actions"):
+            for index, child in enumerate(node.get(key, [])):
+                if key == "columns":
+                    assert child.get("type") == "Column", path
+                elif key == "actions":
+                    assert child.get("type", "").startswith("Action."), path
+                check(child, f"{path}.{key}[{index}]")
+        for key in ("selectAction", "fallback"):
+            if key in node:
+                check(node[key], f"{path}.{key}")
+
+    check(content)
+    assert targets <= ids, f"unknown toggle targets: {targets - ids}"
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("delivery", ["proactive", "in_context", "update"])
-@pytest.mark.parametrize("sample", ["small", "six_documents"])
+@pytest.mark.parametrize("sample", ["small", "six_documents", "compacted"])
 async def test_v2_outbound_activity_serializes_message_and_typed_card_elements(delivery, sample):
     sent = []
 
@@ -57,10 +131,15 @@ async def test_v2_outbound_activity_serializes_message_and_typed_card_elements(d
 
     client = TeamsConversationClient(Adapter())
     reference = {"conversation": {"id": "conversation-1"}}
-    risk = _risk() if sample == "small" else json.loads(
+    risk = _risk() if sample in {"small", "compacted"} else json.loads(
         (Path(__file__).resolve().parents[1] / "risk-v2-test.json").read_text()
     )
-    card = TeamsRiskCardV2Renderer().render_notification(risk)
+    renderer = TeamsRiskCardV2Renderer()
+    card = renderer.render_notification(risk)
+    if sample == "compacted":
+        renderer._MAX_CARD_BYTES = len(json.dumps(card, separators=(",", ":")).encode("utf-8")) - 1
+        card = renderer.render_notification(risk)
+        assert len(json.dumps(card, separators=(",", ":")).encode("utf-8")) <= renderer._MAX_CARD_BYTES
     assert len(json.dumps(card, separators=(",", ":")).encode("utf-8")) <= 28_000
     if delivery == "proactive":
         response = await client.send_activity(reference, card)
@@ -84,20 +163,26 @@ async def test_v2_outbound_activity_serializes_message_and_typed_card_elements(d
     assert content["type"] == "AdaptiveCard"
     assert payload["attachments"][0]["contentType"] == "application/vnd.microsoft.card.adaptive"
 
-    def check_elements(node, path="content"):
-        assert isinstance(node.get("type"), str) and node["type"], path
-        for key in ("body", "items", "columns", "actions"):
-            for index, child in enumerate(node.get(key, [])):
-                child_path = f"{path}.{key}[{index}]"
-                if key == "columns":
-                    assert child.get("type") == "Column", child_path
-                check_elements(child, child_path)
-        for key in ("selectAction", "fallback"):
-            if isinstance(node.get(key), dict):
-                check_elements(node[key], f"{path}.{key}")
-
     # Hidden panels are parsed too; validate the entire card, including Details.
-    check_elements(content)
+    _check_teams_v2_content(json.loads(json.dumps(content)))
+
+
+@pytest.mark.parametrize("defect", ["type", "Badge", "showBorder", "roundedCorners", "unknown_target", "version"])
+def test_v2_profile_rejects_invalid_hidden_elements_and_actions(defect):
+    content = TeamsRiskCardV2Renderer().render_notification(_risk())["content"]
+    hidden = content["body"][3]
+    if defect == "type":
+        hidden["items"][0]["columns"][0].pop("type")
+    elif defect == "Badge":
+        hidden["items"].append({"type": "Badge", "text": "Proposed"})
+    elif defect in {"showBorder", "roundedCorners"}:
+        hidden[defect] = True
+    elif defect == "unknown_target":
+        hidden["items"][0]["columns"][0]["selectAction"]["targetElements"].append("missing")
+    else:
+        content["version"] = "1.7"
+    with pytest.raises(AssertionError):
+        _check_teams_v2_content(content)
 
 
 def test_v2_card_size_limit_still_rejects_oversized_content_after_compaction():
@@ -268,7 +353,7 @@ def test_v2_quantify_and_mitigate_are_driven_by_decimal_database_values():
 
 
 @pytest.mark.parametrize("location", ["mitigate", "details"])
-def test_v2_mitigation_layout_boxes_only_the_first_two_actions_with_proposed_pills(location):
+def test_v2_mitigation_layout_emphasizes_first_two_actions_with_proposed_labels(location):
     card = TeamsRiskCardV2Renderer().render_notification(_risk())
     containers = {item.get("id"): item for item in card["content"]["body"] if item.get("id")}
     items = containers[location]["items"][1:-1] if location == "mitigate" else containers[location]["items"][7:]
@@ -284,8 +369,8 @@ def test_v2_mitigation_layout_boxes_only_the_first_two_actions_with_proposed_pil
     assert items[2]["weight"] == "Bolder"
     for number, box in enumerate(items[3:5], 1):
         assert box["type"] == "ColumnSet"
-        assert box["showBorder"] is True
-        assert box["roundedCorners"] is True
+        assert box["style"] == "emphasis"
+        assert not {"showBorder", "roundedCorners"}.intersection(box)
         assert box["spacing"] == "Small"
         text_column, status_column = box["columns"]
         assert text_column["width"] == "stretch"
@@ -295,12 +380,9 @@ def test_v2_mitigation_layout_boxes_only_the_first_two_actions_with_proposed_pil
         assert "maxLines" not in text
         assert text["text"].startswith(f"{number}. ")
         pill = status_column["items"][0]
-        assert pill["type"] == "Badge"
+        assert pill["type"] == "TextBlock"
         assert pill["text"] == "Proposed"
-        assert pill["appearance"] == "Tint"
-        assert pill["style"] == "Informative"
-        assert pill["fallback"]["type"] == "TextBlock"
-        assert pill["fallback"]["text"] == "Proposed"
+        assert pill["color"] == "Accent"
         assert "selectAction" not in pill
     assert items[5]["type"] == "TextBlock"
     assert items[5]["text"] == "3. If the order is cancelled, find buyers for all 3,000 units."
@@ -437,8 +519,7 @@ def test_v2_details_include_inputs_and_all_six_calculated_scenarios():
     table = items[3]
     assert table["type"] == "Container"
     assert table["style"] == "default"
-    assert table["showBorder"] is True
-    assert table["roundedCorners"] is True
+    assert not {"showBorder", "roundedCorners"}.intersection(table)
     input_rows = table["items"]
     assert len(input_rows) == 9
     assert [tuple(column["items"][0]["text"] for column in row["columns"]) for row in input_rows] == [

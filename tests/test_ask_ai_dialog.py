@@ -4,8 +4,12 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
+from botbuilder.core import TurnContext
+from botbuilder.core.adapters import TestAdapter as BotTestAdapter
+from botbuilder.schema import Activity
 
 from src.bot.handlers.risk_bot import RiskBot
+from src.renderers.teams_risk_card_renderer import TeamsRiskCardRenderer
 from src.services.ask_ai_card import bind_ask_ai_notification
 from src.services.risk_chat_service import (
     RiskChatService,
@@ -243,3 +247,41 @@ async def test_bot_uses_sdk_task_module_response_for_fetch_and_submit():
     assert fetch.task.type == "continue"
     assert fetch.task.value.card.content_type == "application/vnd.microsoft.card.adaptive"
     assert submit.task.value.card.content["body"][0]["text"] == "answer"
+
+
+@pytest.mark.asyncio
+async def test_actual_submit_actions_dispatch_task_fetch_and_submit_through_sdk():
+    sessions, agent = _Sessions(), _Agent()
+    bot = RiskBot(risk_chat_service=RiskChatService(
+        _Notifications(), sessions, _Risks(), agent, timeout_seconds=0.01,
+    ))
+    notification = bind_ask_ai_notification(
+        TeamsRiskCardRenderer().render_notification({"risk_id": "RSK-1"}), "notification-1",
+    )
+    action = next(action for action in notification["content"]["actions"]
+                  if action["data"].get("action") == "ask_ai")
+    adapter = BotTestAdapter()
+
+    async def submit(action, name, **inputs):
+        assert action["type"] == "Action.Submit"
+        if name == "task/fetch":
+            assert action["data"]["msteams"]["type"] == name
+        activity = Activity().deserialize({
+            **_activity().serialize(), "type": "invoke", "id": name, "name": name,
+            "value": {"data": {**action["data"], **inputs}},
+        })
+        await bot.on_turn(TurnContext(adapter, activity))
+        response = adapter.activity_buffer.pop()
+        assert response.type == "invokeResponse"
+        assert response.value.status == 200
+        task = response.value.body["task"]
+        assert task["type"] == "continue"
+        attachment = task["value"]["card"]
+        assert attachment["contentType"] == "application/vnd.microsoft.card.adaptive"
+        return attachment["content"]
+
+    opened = await submit(action, "task/fetch")
+    answered = await submit(opened["actions"][0], "task/submit", question="What is exposed?")
+    assert agent.calls[0]["question"] == "What is exposed?"
+    assert answered["actions"][0]["data"]["session_id"] == opened["actions"][0]["data"]["session_id"]
+    assert adapter.activity_buffer == []

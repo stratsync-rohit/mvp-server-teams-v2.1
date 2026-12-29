@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from datetime import date, datetime
 from collections.abc import Mapping
 from typing import Any
@@ -15,6 +16,39 @@ _SENSITIVE_KEY_PARTS = (
 )
 _MAX_STRING_LENGTH = 4_000
 _MAX_COLLECTION_ITEMS = 100
+
+
+def log_bot_exception(log: logging.Logger, event: str, error: Exception, activity: Any) -> None:
+    """Log actual exception types and frames without messages, source or locals.
+
+    Provider exceptions can embed Authorization headers, URLs and response
+    bodies in their messages. Key-based activity redaction cannot sanitize an
+    arbitrary exception string, so never pass the exception to the formatter.
+    """
+    exceptions = []
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen and len(exceptions) < 5:
+        seen.add(id(current))
+        frames = []
+        frame = current.__traceback__
+        while frame is not None:
+            frames.append({
+                "file": os.path.basename(frame.tb_frame.f_code.co_filename),
+                "function": frame.tb_frame.f_code.co_name,
+                "line": frame.tb_lineno,
+            })
+            frame = frame.tb_next
+        exceptions.append({"type": type(current).__name__, "frames": frames[-20:]})
+        current = current.__cause__ or (
+            current.__context__ if not current.__suppress_context__ else None
+        )
+    log.error(event, extra={
+        "activity_id": getattr(activity, "id", None),
+        "activity_type": getattr(activity, "type", None),
+        "activity_name": getattr(activity, "name", None),
+        "exceptions": exceptions,
+    })
 
 
 def _as_mapping(value: Any) -> Mapping[str, Any]:

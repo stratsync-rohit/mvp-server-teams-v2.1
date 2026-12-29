@@ -4,8 +4,14 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from botbuilder.core import TurnContext
+from botbuilder.core.adapters import TestAdapter as BotTestAdapter
+from botbuilder.schema import Activity
+from botframework.connector import ConnectorClient
+from msrest.authentication import Authentication
 
 from src.bot.handlers.risk_bot import RiskBot
+from src.clients.teams_conversation_client import TeamsConversationClient
 from src.exceptions import AppError
 from src.renderers.teams_risk_card_renderer import TeamsRiskCardRenderer
 from src.services.risk_view_service import RiskViewService
@@ -250,3 +256,47 @@ async def test_risk_bot_rejects_invalid_view_action_without_loading_data():
 
     assert response.status_code == 400
     assert response.type == "application/vnd.microsoft.error"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("view", ["details", "mitigation"])
+async def test_serialized_card_action_dispatches_through_sdk_and_sends_one_card(view):
+    risk_service = RiskServiceDouble(_risk())
+    adapter = BotTestAdapter()
+    client = TeamsConversationClient(adapter)
+    sent = []
+
+    class Notifications:
+        async def send_in_context(self, context, card, *, risk_id, view_type):
+            sent.append((risk_id, view_type))
+            await client.send_card_in_context(context, card)
+
+    bot = RiskBot(
+        risk_view_service=RiskViewService(risk_service, TeamsRiskCardRenderer()),
+        notification_service=Notifications(),
+    )
+    # Submit the actual wire action, rather than a hand-built handler double.
+    notification = TeamsRiskCardRenderer().render_notification(_risk())
+    wire = ConnectorClient(Authentication())._serialize.body(
+        client._as_message_activity(notification), "Activity"
+    )
+    action = next(action for action in wire["attachments"][0]["content"]["actions"]
+                  if action.get("data", {}).get("view") == view)
+    activity = Activity().deserialize({
+        "type": "invoke", "id": "action-1", "channelId": "msteams",
+        "name": "adaptiveCard/action", "value": {"action": action},
+        "conversation": {"id": "conversation-1"},
+    })
+    await bot.on_turn(TurnContext(adapter, activity))
+
+    assert risk_service.lookups == ["RSK-1"]
+    assert sent == [("RSK-1", view)]
+    assert len(adapter.activity_buffer) == 2
+    message, response = adapter.activity_buffer
+    assert message.type == "message"
+    assert message.attachments[0].content_type == "application/vnd.microsoft.card.adaptive"
+    assert response.type == "invokeResponse"
+    assert response.value.status == 200
+    assert response.value.body == {
+        "statusCode": 200, "type": "application/vnd.microsoft.activity.message", "value": {"text": ""},
+    }

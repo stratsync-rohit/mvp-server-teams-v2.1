@@ -9,6 +9,7 @@ from botbuilder.integration.aiohttp import (
 )
 
 from src.config.settings import Settings
+from src.bot.diagnostics.activity_logger import log_bot_exception
 
 logger = logging.getLogger(__name__)
 
@@ -50,14 +51,7 @@ def create_adapter(settings: Settings) -> CloudAdapter:
 
     async def on_error(turn_context: TurnContext, error: Exception) -> None:
         """Log safe activity metadata and send a generic user-facing error."""
-        logger.exception(
-            "bot_turn_error",
-            exc_info=error,
-            extra={
-                "activity_id": getattr(turn_context.activity, "id", None),
-                "activity_type": getattr(turn_context.activity, "type", None),
-            },
-        )
+        log_bot_exception(logger, "bot_turn_error", error, turn_context.activity)
         await turn_context.send_activity("The risk bot could not process this request.")
 
     adapter.on_turn_error = on_error

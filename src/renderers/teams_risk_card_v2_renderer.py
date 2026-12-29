@@ -182,10 +182,13 @@ class TeamsRiskCardV2Renderer:
 
     @staticmethod
     def _proposed_action(text: str) -> dict[str, Any]:
-        return {"type": "ColumnSet", "showBorder": True, "roundedCorners": True, "spacing": "Small", "columns": [
+        # Use 1.4 elements even in hidden panels; newer Teams-only decorations
+        # and Badge are not part of the declared Adaptive Card schema.
+        return {"type": "ColumnSet", "style": "emphasis", "spacing": "Small", "columns": [
             {"type": "Column", "width": "stretch", "items": [{"type": "TextBlock", "text": text, "wrap": True}]},
-            {"type": "Column", "width": "auto", "items": [{"type": "Badge", "text": "Proposed", "style": "Informative", "appearance": "Tint",
-                                          "fallback": {"type": "TextBlock", "text": "Proposed", "color": "Accent"}}]},
+            {"type": "Column", "width": "auto", "items": [
+                {"type": "TextBlock", "text": "Proposed", "color": "Accent"},
+            ]},
         ]}
 
     def _tabs(self, active: str) -> dict[str, Any]:
@@ -299,9 +302,9 @@ class TeamsRiskCardV2Renderer:
 
     @staticmethod
     def _inputs_table(facts: list[dict[str, str]]) -> dict[str, Any]:
-        """Use compact, flexible rows with Teams-native table framing."""
+        """Use compact, flexible rows supported by Adaptive Cards 1.4."""
         # Teams requires an explicit type on every column, including hidden panels.
-        return {"type": "Container", "style": "default", "showBorder": True, "roundedCorners": True,
+        return {"type": "Container", "style": "default",
                 "spacing": "Small", "items": [
             {"type": "ColumnSet", "spacing": "Small", "separator": index > 0, "columns": [
                 {"type": "Column", "width": "stretch", "items": [

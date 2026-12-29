@@ -11,6 +11,7 @@ from src.exceptions import AppError
 from src.bot.diagnostics.activity_logger import (
     activity_metadata,
     log_activity,
+    log_bot_exception,
     log_teams_debug,
     log_teams_debug_raw,
     sanitized_snapshot,
@@ -85,12 +86,10 @@ async def bot_messages(request: Request) -> Response:
             "Bot Framework authentication failed.",
             status.HTTP_401_UNAUTHORIZED,
         ) from None
-    except Exception:
-        logger.exception(
-            "bot_activity_failed",
-            extra={"activity_id": activity.id, "activity_type": activity.type},
-        )
-        raise
+    except Exception as exc:
+        log_bot_exception(logger, "bot_activity_failed", exc, activity)
+        # Do not let the generic HTTP handler log the raw provider exception.
+        raise AppError("INTERNAL_ERROR", "An internal error occurred.", 500) from None
     invoke_summary = {
         "result_is_none": invoke_response is None,
         "result_type": type(invoke_response).__name__ if invoke_response is not None else None,
