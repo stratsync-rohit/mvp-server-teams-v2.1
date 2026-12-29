@@ -5,10 +5,14 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from botbuilder.schema import Activity, Attachment, ResourceResponse
+from botframework.connector import ConnectorClient
 from fastapi.testclient import TestClient
+from msrest.authentication import Authentication
 
 from src.api.dependencies import Container
 from src.application import create_app
+from src.clients.teams_conversation_client import TeamsConversationClient
 from src.exceptions import AppError
 from src.renderers.teams_risk_card_renderer import TeamsRiskCardRenderer
 from src.renderers.teams_risk_card_v2_renderer import TeamsRiskCardV2Renderer
@@ -29,6 +33,82 @@ def _risk() -> dict:
                         {"title": "ERP", "description": "Inventory allocation record."},
                     ]},
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("delivery", ["proactive", "in_context", "update"])
+@pytest.mark.parametrize("sample", ["small", "six_documents"])
+async def test_v2_outbound_activity_serializes_message_and_typed_card_elements(delivery, sample):
+    sent = []
+
+    class TurnContext:
+        async def send_activity(self, activity):
+            sent.append(activity)
+            return ResourceResponse(id="message-1")
+
+        async def update_activity(self, activity):
+            return await self.send_activity(activity)
+
+    context = TurnContext()
+
+    class Adapter:
+        async def continue_conversation(self, reference, callback, bot_id):
+            await callback(context)
+
+    client = TeamsConversationClient(Adapter())
+    reference = {"conversation": {"id": "conversation-1"}}
+    risk = _risk() if sample == "small" else json.loads(
+        (Path(__file__).resolve().parents[1] / "risk-v2-test.json").read_text()
+    )
+    card = TeamsRiskCardV2Renderer().render_notification(risk)
+    assert len(json.dumps(card, separators=(",", ":")).encode("utf-8")) <= 28_000
+    if delivery == "proactive":
+        response = await client.send_activity(reference, card)
+    elif delivery == "in_context":
+        response = await client.send_card_in_context(context, card)
+    else:
+        response = await client.update_card({
+            "conversation_reference": reference,
+            "conversation_id": "conversation-1", "activity_id": "message-1",
+        }, card)
+
+    assert response.id == "message-1"
+    assert len(sent) == 1
+    assert isinstance(sent[0], Activity)
+    assert isinstance(sent[0].attachments[0], Attachment)
+    # Exercise the connector's wire serializer, not just an attribute-only double.
+    payload = ConnectorClient(Authentication())._serialize.body(sent[0], "Activity")
+    assert payload["type"] == "message"
+    assert payload["attachments"] == [card]
+    content = payload["attachments"][0]["content"]
+    assert content["type"] == "AdaptiveCard"
+    assert payload["attachments"][0]["contentType"] == "application/vnd.microsoft.card.adaptive"
+
+    def check_elements(node, path="content"):
+        assert isinstance(node.get("type"), str) and node["type"], path
+        for key in ("body", "items", "columns", "actions"):
+            for index, child in enumerate(node.get(key, [])):
+                child_path = f"{path}.{key}[{index}]"
+                if key == "columns":
+                    assert child.get("type") == "Column", child_path
+                check_elements(child, child_path)
+        for key in ("selectAction", "fallback"):
+            if isinstance(node.get(key), dict):
+                check_elements(node[key], f"{path}.{key}")
+
+    # Hidden panels are parsed too; validate the entire card, including Details.
+    check_elements(content)
+
+
+def test_v2_card_size_limit_still_rejects_oversized_content_after_compaction():
+    risk = _risk()
+    risk["card_v2"]["evidence"] = [
+        {"title": f"Document {index}", "description": "x" * 600}
+        for index in range(24)
+    ]
+    with pytest.raises(AppError) as error:
+        TeamsRiskCardV2Renderer().render_notification(risk)
+    assert error.value.code == "RISK_V2_CARD_TOO_LARGE"
 
 
 def test_financial_calculator_uses_decimal_and_all_six_required_scenarios():
@@ -529,7 +609,7 @@ def test_v2_demo_has_six_expandable_source_documents_and_a_synthetic_label():
         assert record["style"] == "emphasis"
         assert record["spacing"] == "Medium"
         assert record["separator"] is True
-        assert record["bleed"] is False
+        assert record.get("bleed", False) is False
         header, expanded = record["items"]
         assert [item["text"] for item in header["items"][:2]] == [label, title]
         assert len(header["items"]) == 3

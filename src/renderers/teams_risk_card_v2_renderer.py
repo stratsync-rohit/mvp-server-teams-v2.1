@@ -39,8 +39,34 @@ class TeamsRiskCardV2Renderer:
         content = self._content(document.as_mapping(), document.card_v2)
         card = {"contentType": "application/vnd.microsoft.card.adaptive", "content": content}
         if len(json.dumps(card, default=str, separators=(",", ":")).encode("utf-8")) > self._MAX_CARD_BYTES:
+            self._omit_element_defaults(content)
+        if len(json.dumps(card, default=str, separators=(",", ":")).encode("utf-8")) > self._MAX_CARD_BYTES:
             raise AppError("RISK_V2_CARD_TOO_LARGE", "The V2 card data exceeds the Teams card size limit.", 422)
         return card
+
+    @classmethod
+    def _omit_element_defaults(cls, element: dict[str, Any]) -> None:
+        """Keep required types while compacting cards near Teams' size limit."""
+        defaults: dict[str, Any] = {"separator": False, "isVisible": True}
+        element_type = element.get("type")
+        if element_type == "Column":
+            defaults["width"] = "stretch"
+        elif element_type == "TextBlock":
+            defaults.update(weight="Default", color="Default")
+        elif element_type == "Container":
+            defaults["bleed"] = False
+        elif element_type == "ActionSet":
+            defaults["horizontalAlignment"] = "Left"
+        for key, default in defaults.items():
+            if key in element and element[key] == default:
+                del element[key]
+        for key in ("body", "items", "columns"):
+            children = element.get(key, [])
+            if children:
+                # Spacing before the first element in a container is ignored.
+                children[0].pop("spacing", None)
+            for child in children:
+                cls._omit_element_defaults(child)
 
     def _content(self, risk: Mapping[str, Any], data: CardV2Data) -> dict[str, Any]:
         analysis = CardV2FinancialCalculator.calculate(data)
@@ -157,8 +183,8 @@ class TeamsRiskCardV2Renderer:
     @staticmethod
     def _proposed_action(text: str) -> dict[str, Any]:
         return {"type": "ColumnSet", "showBorder": True, "roundedCorners": True, "spacing": "Small", "columns": [
-            {"width": "stretch", "items": [{"type": "TextBlock", "text": text, "wrap": True}]},
-            {"width": "auto", "items": [{"type": "Badge", "text": "Proposed", "style": "Informative", "appearance": "Tint",
+            {"type": "Column", "width": "stretch", "items": [{"type": "TextBlock", "text": text, "wrap": True}]},
+            {"type": "Column", "width": "auto", "items": [{"type": "Badge", "text": "Proposed", "style": "Informative", "appearance": "Tint",
                                           "fallback": {"type": "TextBlock", "text": "Proposed", "color": "Accent"}}]},
         ]}
 
@@ -274,14 +300,14 @@ class TeamsRiskCardV2Renderer:
     @staticmethod
     def _inputs_table(facts: list[dict[str, str]]) -> dict[str, Any]:
         """Use compact, flexible rows with Teams-native table framing."""
-        # ColumnSet supplies the column type; omit redundant tags for Teams' size limit.
+        # Teams requires an explicit type on every column, including hidden panels.
         return {"type": "Container", "style": "default", "showBorder": True, "roundedCorners": True,
                 "spacing": "Small", "items": [
             {"type": "ColumnSet", "spacing": "Small", "separator": index > 0, "columns": [
-                {"width": "stretch", "items": [
+                {"type": "Column", "width": "stretch", "items": [
                     {"type": "TextBlock", "text": fact["title"], "wrap": True, "size": "Small"},
                 ]},
-                {"width": "auto", "items": [
+                {"type": "Column", "width": "auto", "items": [
                     {"type": "TextBlock", "text": fact["value"], "horizontalAlignment": "Right", "size": "Small"},
                 ]},
             ]}
@@ -292,7 +318,7 @@ class TeamsRiskCardV2Renderer:
     def _scenario_row(values: list[str], *, header: bool = False) -> dict[str, Any]:
         """Keep the six-column comparison compatible with Adaptive Cards 1.4."""
         return {"type": "ColumnSet", "spacing": "Small", "separator": not header, "columns": [
-            {"width": 2 if index == 0 else 1, "items": [
+            {"type": "Column", "width": 2 if index == 0 else 1, "items": [
                 {"type": "TextBlock", "text": value, "size": "Small", "wrap": True,
                  **({"weight": "Bolder"} if header else {})},
             ]}
