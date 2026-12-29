@@ -283,7 +283,20 @@ class TeamsRiskCardV2Renderer:
                 "Sales proceeds become cash only when customers pay. Placeholders: all inputs, especially the $13 unit cost."
             ), "wrap": True, "spacing": "Small"},
         ]
-        items.extend(self._mitigate_content(data, analysis))
+        heading, *actions = self._mitigate_content(data, analysis)
+        items.extend([
+            {"type": "TextBlock", "text": "Mitigate", "size": "Medium", "weight": "Bolder", "spacing": "Medium"},
+            {"type": "TextBlock", "text": "Category manager", "size": "Small", "isSubtle": True},
+            heading,
+            # Schema 1.4 uses host-controlled emphasis framing, not showBorder.
+            *[{"type": "ColumnSet", "style": "emphasis", "spacing": "Small", "columns": [
+                {"type": "Column", "width": "stretch", "items": [action]},
+                {"type": "Column", "width": "auto", "items": [
+                    {"type": "TextBlock", "text": "Proposed", "color": "Accent"},
+                ]},
+            ]} for action in actions[:2]],
+            actions[2],
+        ])
         return {"type": "Container", "id": "details", "isVisible": False, "spacing": "Medium", "items": items}
 
     @staticmethod
