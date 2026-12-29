@@ -172,24 +172,10 @@ class TeamsRiskCardV2Renderer:
             f"If the order is cancelled, find buyers for all {data.stock:,} units.",
         ]
         return [
-            {"type": "TextBlock", "text": "Mitigate", "size": "Medium", "weight": "Bolder", "spacing": "Medium"},
-            {"type": "TextBlock", "text": "Category manager", "size": "Small", "isSubtle": True},
             {"type": "TextBlock", "text": "Clear the stock before demand falls", "weight": "Bolder", "wrap": True, "spacing": "Small"},
-            self._proposed_action(f"1. {actions[0]}"),
-            self._proposed_action(f"2. {actions[1]}"),
-            {"type": "TextBlock", "text": f"3. {actions[2]}", "wrap": True, "spacing": "Small"},
+            *[{"type": "TextBlock", "text": f"{number}. {action}", "wrap": True, "spacing": "Small"}
+              for number, action in enumerate(actions, 1)],
         ]
-
-    @staticmethod
-    def _proposed_action(text: str) -> dict[str, Any]:
-        # Use 1.4 elements even in hidden panels; newer Teams-only decorations
-        # and Badge are not part of the declared Adaptive Card schema.
-        return {"type": "ColumnSet", "style": "emphasis", "spacing": "Small", "columns": [
-            {"type": "Column", "width": "stretch", "items": [{"type": "TextBlock", "text": text, "wrap": True}]},
-            {"type": "Column", "width": "auto", "items": [
-                {"type": "TextBlock", "text": "Proposed", "color": "Accent"},
-            ]},
-        ]}
 
     def _tabs(self, active: str) -> dict[str, Any]:
         """Use supported column select actions; Teams has no native tab control."""
